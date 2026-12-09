@@ -4,12 +4,14 @@
 \alias{Dharmaplot}
 \title{Plot the dHARMa scaled residuals, accounts for dummy data}
 \usage{
-Dharmaplot(streamvast, span = 0.1)
+Dharmaplot(streamvast, span = 0.1, alpha = 0.25)
 }
 \arguments{
 \item{streamvast}{A streamvast object with fitted model and predictions}
 
 \item{span}{A smoothing parameter for the line}
+
+\item{alpha}{alpha parameter for dots; Useful when there's lots of data}
 }
 \value{
 a plot mimicing the style of dHARMa, but accounts for dummy data

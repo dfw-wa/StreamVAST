@@ -9,7 +9,6 @@ plotEscapement(
   obs.escape,
   title,
   ribbons = NA,
-  median = T,
   years = "all",
   reaches = "all",
   color = 2
@@ -23,8 +22,6 @@ plotEscapement(
 \item{title}{character; a title to be passed to ggtitle}
 
 \item{ribbons}{a positive integer, the number of shaded ribbons for the CI}
-
-\item{median}{should the plot show the predicted escapement based on the mle or the median of the posterior}
 
 \item{years}{a vector of years to be included}
 
