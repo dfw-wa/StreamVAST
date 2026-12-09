@@ -1055,8 +1055,11 @@ ExtractBasin<-function(shape,root,basins,exclude,extract.inner=F,attach.data=T,u
     good.nodes.index<-unique(c(good.nodes.index,good.connect.nodes))
   }
 
-  # we extract anything that is attached to a valid inner node, and anything required to link the basin roots
-  good.edges<-shape.edges[shape.edges$from%in%good.nodes.index | shape.edges$to%in%good.nodes.index | 1:nrow(shape.edges)%in%basin.connectors,]
+  # we extract anything that is attached to a valid inner node,
+  # and anything required to link the basin roots
+  good.edges<-shape.edges[shape.edges$from%in%good.nodes.index |
+                            shape.edges$to%in%good.nodes.index |
+                            1:nrow(shape.edges)%in%basin.connectors,]
 
   if(attach.data){
     good.edges<-AttachData(shape = good.edges,refshape = shape2)

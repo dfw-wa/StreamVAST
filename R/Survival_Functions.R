@@ -265,7 +265,7 @@ SurvivalTable<-function(model,streamvast,nsims=0,extrayears,extramethod,mult=1){
 
     #screen out any years already in the data
     extrayears2<-extrayears[extrayears%in%surv.table$Year==F]
-    if(length(extrayears2>0)){
+    if(length(extrayears2)>0){
       extra.table<-data.frame(Year=rep(extrayears2,each=nreach),
                               Reach=rep(model$summary.random$Reach$ID,times=length(extrayears2)),
                               Shape=shape,Scale=NA,ExpLife=NA)
@@ -289,10 +289,12 @@ SurvivalTable<-function(model,streamvast,nsims=0,extrayears,extramethod,mult=1){
       if(fam=="weibullsurv"){extra.table$ExpLife<-(extra.table$Scale/shape)*gamma(1/shape)}
     }else{
       warning("All values for extrayears already present in model.")
+      extra.table<-data.frame(Year=vector(),Reach=vector(),
+                              Shape=vector(),Scale=vector(),ExpLife=vector())
     }
 
     # Now need to add in sims for the extra years
-    if(nsims>0){
+    if(nsims>0 & length(extrayears2)>0){
 
       extra.ExpLife.sims<-matrix(nrow=nrow(extra.table),ncol=nsims)
       for(i in 1:nrow(extra.table)){
@@ -474,7 +476,6 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
 
   escape<-streamvast$aucdata$aucdata
   escape$pred_Redds<-NA
-  escape$pred_Redds_median<-NA
   escape$pred_Redds_lower<-NA
   escape$pred_Redds_upper<-NA
 
@@ -499,8 +500,7 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
   if(length(fixed.survival)>1){stop("'Fixed survival' should be a single number
                               representing the average redd life in days")}
   if(is.numeric(fixed.survival) & length(fixed.survival)==1){
-    good.escape$pred_Redds<-good.escape$pred_AUC/fixed.survival
-    good.escape$pred_Redds_median<-apply(good.auc.sims[,3:ncol(good.auc.sims)],1,stats::median)/fixed.survival
+    good.escape$pred_Redds<-apply(good.auc.sims[,3:ncol(good.auc.sims)],1,stats::median)/fixed.survival
     good.escape$pred_Redds_SD<-good.escape$pred_AUC_SD/fixed.survival
     good.escape$pred_Redds_lower<-good.escape$pred_AUC_lower/fixed.survival
     good.escape$pred_Redds_upper<-good.escape$pred_AUC_upper/fixed.survival
@@ -524,8 +524,6 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
       survival.match<-which(survivaltable[,yearname]==good.escape$Runyear[i] &
                               survivaltable[,streamvast$reachname]==good.escape[i,streamvast$reachname])
 
-      good.escape$pred_Redds[i]<-good.escape$pred_AUC[i]/survivaltable$ExpLife[survival.match]
-
       if(sim.check){
         survival.sim.match<-which(streamvast$sims$survivalsims$Year==good.escape$Runyear[i] &
                                     streamvast$sims$survivalsims[,streamvast$reachname]==good.escape[i,streamvast$reachname])
@@ -535,14 +533,14 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
         redd.sims<-good.auc.sims[auc.sim.match,3:ncol(good.auc.sims)]/
           streamvast$sims$survivalsims[survival.sim.match,3:ncol(streamvast$sims$survivalsims)]
 
-        good.escape$pred_Redds_median[i]<-stats::median(unlist(redd.sims))
+        good.escape$pred_Redds[i]<-stats::median(unlist(redd.sims))
         good.escape$pred_Redds_lower[i]<-stats::quantile(unlist(redd.sims),probs=.025)
         good.escape$pred_Redds_upper[i]<-stats::quantile(unlist(redd.sims),probs=.975)
         good.escape$pred_Redds_SD[i]<-sqrt(stats::var(unlist(redd.sims)))
 
       }else{
         # This section if there is no simulation for the survival model
-        good.escape$pred_Redds_median[i]<-stats::median(unlist(good.auc.sims[i,3:ncol(good.auc.sims)])/survivaltable$ExpLife[survival.match])
+        good.escape$pred_Redds[i]<-stats::median(unlist(good.auc.sims[i,3:ncol(good.auc.sims)])/survivaltable$ExpLife[survival.match])
         good.escape$pred_Redds_lower[i]<-good.escape$pred_AUC_lower[i]/survivaltable$ExpLife[survival.match]
         good.escape$pred_Redds_upper[i]<-good.escape$pred_AUC_upper[i]/survivaltable$ExpLife[survival.match]
         good.escape$pred_Redds_SD[i]<-good.escape$pred_AUC_SD[i]/survivaltable$ExpLife[survival.match]
@@ -550,7 +548,6 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
     }
   }
   good.escape$Escape<-good.escape$pred_Redds*mult
-  good.escape$Escape_median<-good.escape$pred_Redds_median*mult
   good.escape$Escape_lower<-good.escape$pred_Redds_lower*mult
   good.escape$Escape_upper<-good.escape$pred_Redds_upper*mult
   good.escape$Escape_SD<-good.escape$pred_Redds_SD*mult
@@ -559,7 +556,7 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
   yearvec<-sort(unique(good.escape$Runyear))
   reachvec<-sort(unique(good.escape[,streamvast$reachname]))
 
-  escapetotals<-data.frame(Runyear=yearvec,Escape=NA,Escape_lower=NA,Escape_median=NA,
+  escapetotals<-data.frame(Runyear=yearvec,Escape=NA,Escape_lower=NA,
                            Escape_upper=NA,Escape_SD=NA)
 
   escapesims<-cbind(streamvast$sims$aucsims[,c("Runyear",reachname)],
@@ -592,10 +589,8 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
     escapesims[picks,3:ncol(escapesims)]<-yearescapesim
     escapetotalsims[y,2:ncol(escapetotalsims)]<-yeartotals
 
-
-    escapetotals$Escape[y]<-sum(good.escape$Escape[good.escape$Runyear==escapetotals$Runyear[y]])
+    escapetotals$Escape[y]<-stats::quantile(yeartotals,probs=.5)
     escapetotals$Escape_lower[y]<-stats::quantile(yeartotals,probs=.025)
-    escapetotals$Escape_median[y]<-stats::quantile(yeartotals,probs=.5)
     escapetotals$Escape_upper[y]<-stats::quantile(yeartotals,probs=.975)
     escapetotals$Escape_SD[y]<-sqrt(stats::var(yeartotals))
   }
@@ -614,7 +609,6 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
 #'
 #' @param streamvast A streamvast object with escapement predictions
 #' @param obs.escape A vector of observed or reported escapement values; must be equal to the # of years in escape
-#' @param median should the plot show the predicted escapement based on the mle or the median of the posterior
 #' @param title character; a title to be passed to ggtitle
 #' @param ribbons a positive integer, the number of shaded ribbons for the CI
 #' @param years a vector of years to be included
@@ -625,14 +619,12 @@ MakeEscapement<-function(streamvast,fixed.survival=NA,mult=1,years="all",reaches
 #' @export
 #'
 #' @examples
-plotEscapement<-function(streamvast,obs.escape,title,ribbons=NA,median=T,years="all",reaches="all",color=2){
+plotEscapement<-function(streamvast,obs.escape,title,ribbons=NA,years="all",reaches="all",color=2){
 
   if(years[1]=="all" & reaches[1]=="all"){
-    escapetotals<-streamvast$escapedata$escapetotals
-    escapetotals$type<-"Predicted"
-    if(median){escapetotals$Escape<-escapetotals$Escape_median}
-    escapetotals<-escapetotals[,-which(names(escapetotals)%in%c("Escape_median","Escape_SD"))]
-
+    escapetotals<-streamvast$escapedata$escapetotals[,c("Runyear","Escape",
+                                                        "Escape_lower","Escape_upper")]
+    escapetotals$Type<-"Predicted"
 
   }else{
     if(years[1]=="all"){years<-sort(unique(streamvast$escapedata$escapedata$Runyear))}
@@ -640,18 +632,18 @@ plotEscapement<-function(streamvast,obs.escape,title,ribbons=NA,median=T,years="
 
     escapedata<-subset(streamvast$escapedata$escapedata,Runyear%in%years &
                          streamvast$escapedata$escapedata[,streamvast$reachname]%in%reaches)
-    escapetotals<-stats::aggregate(escapedata[,c("Escape","Escape_lower","Escape_upper")],
-                            by=list(Runyear=escapedata$Runyear),FUN=sum)
-    if(median){
-      for(i in 1:nrow(escapetotals)){
-        yearreachsims<-streamvast$sims$escapesims[streamvast$sims$escapesims$Runyear==escapetotals$Runyear[i] &
-                                                    streamvast$sims$escapesims[,streamvast$reachname]%in%reaches,3:ncol(streamvast$sims$escapesims)]
-        yeartotals<-apply(yearreachsims,MARGIN=2,FUN=sum)
-        escapetotals$Escape[i]<-stats::median(yeartotals)
-      }
+
+    escapetotals<-data.frame(Runyear=sort(unique(escapedata$Runyear)),
+                             Escape=NA,Escape_lower=NA,Escape_upper=NA,Type="Predicted")
+
+    for(i in 1:nrow(escapetotals)){
+      yearreachsims<-streamvast$sims$escapesims[streamvast$sims$escapesims$Runyear==escapetotals$Runyear[i] &
+                                                  streamvast$sims$escapesims[,streamvast$reachname]%in%reaches,3:ncol(streamvast$sims$escapesims)]
+      yeartotals<-apply(yearreachsims,MARGIN=2,FUN=sum)
+      escapetotals$Escape[i]<-stats::median(yeartotals)
+      escapetotals$Escape_lower[i]<-stats::quantile(yeartotals,probs = .025)
+      escapetotals$Escape_upper[i]<-stats::quantile(yeartotals,probs = .975)
     }
-    names(escapetotals)[2]<-"Escape"
-    escapetotals$type<-"Predicted"
   }
 
 
@@ -703,23 +695,23 @@ plotEscapement<-function(streamvast,obs.escape,title,ribbons=NA,median=T,years="
 
   if(missing(obs.escape)){
     obs.totals<-data.frame(Year=vector(),Escapement=vector(),lower=vector(),
-                           upper=vector(),type=vector())
+                           upper=vector(),Type=vector())
   }else{
     if(any(c("Year","Escapement")%in%names(obs.escape)==F)){
       stop("Argument obs.escape must include columns named 'Year' and 'Escapement'!")
     }
     obs.totals<-data.frame(Runyear=obs.escape$Year,Escape=obs.escape$Escapement,Escape_lower=NA,
-                           Escape_upper=NA,type="Reported")
+                           Escape_upper=NA,Type="Reported")
   }
 
   escape.plot<-rbind(escapetotals,obs.totals)
-  escape.plot$type<-factor(escape.plot$type,levels = c("Reported","Predicted"))
+  escape.plot$Type<-factor(escape.plot$Type,levels = c("Reported","Predicted"))
 
   outplot<-ggplot2::ggplot()+
-    ggplot2::geom_point(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape,col=type))+
-    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape,col=type))+
-    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape_lower,group=type),col=color,linetype=3)+
-    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape_upper,group=type),col=color,linetype=3)
+    ggplot2::geom_point(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape,col=Type))+
+    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape,col=Type))+
+    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape_lower,group=Type),col=color,linetype=3)+
+    ggplot2::geom_line(data=escape.plot,ggplot2::aes(x=Runyear,y=Escape_upper,group=Type),col=color,linetype=3)
   if(is.na(ribbons[1])==F){
     outplot<-outplot+
       ggplot2::geom_ribbon(data=ribbon.data,ggplot2::aes(x=Runyear,ymin=ymin,ymax=ymax,alpha=ribbon),fill=color,show.legend = F)+

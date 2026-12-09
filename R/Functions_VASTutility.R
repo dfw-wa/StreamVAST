@@ -343,7 +343,7 @@ SetTemporalFrame<-function(streamvast,startdate=NA,enddate=NA,Time="Year",
 
     # screen to remove duplicates
     front.check.mat<-stats::aggregate(list(Statday=out.data$Statday),
-                               by=list(Runyear=out.data$Runyear,Reach=out.data$Reach),FUN=min)
+                                      by=list(Runyear=out.data$Runyear,Reach=out.data$Reach),FUN=min)
     front.dups<-subset(front.check.mat,Statday<7)
     if(nrow(front.dups)>0){
       drops<-rep(NA,nrow(front.dups))
@@ -354,7 +354,7 @@ SetTemporalFrame<-function(streamvast,startdate=NA,enddate=NA,Time="Year",
     }
 
     back.check.mat<-stats::aggregate(list(Statday=out.data$Statday),
-                              by=list(Runyear=out.data$Runyear,Reach=out.data$Reach),FUN=max)
+                                     by=list(Runyear=out.data$Runyear,Reach=out.data$Reach),FUN=max)
     maxday<-as.numeric(time.table$End-time.table$Start)
     maxday.dat<-data.frame(Runyear=time.table$Runyear,Maxday=maxday)
 
@@ -430,14 +430,13 @@ SetTemporalFrame<-function(streamvast,startdate=NA,enddate=NA,Time="Year",
 #' @param newdata a data frame with all necessary columns over which to make predictions
 #' @param makeauc logical; should auc measures be calculated. Can turn off to save time.
 #' @param nsims interger; a number of simulated draws to make from the joint posterior
-#' @param bias.correct logical; should the poisson transformation bias be corrected; very slow
 #' @param seed integer; a seed for random number generation
 #'
 #' @return A streamvast object with a dataframe of predictions added
 #' @export
 #'
 #' @examples
-VASTpreds<-function(streamvast,newdata,makeauc=T,nsims=100,seed=123456,bias.correct=F){
+VASTpreds<-function(streamvast,newdata,makeauc=T,nsims=100,seed=123456){
 
   if(length(streamvast$preds)>0){warning("Prediction data already found. Overwriting pre-existing data.")}
   if(length(streamvast$eval)>0){warning("Evaluation data already found. Overwriting pre-existing data.")}
@@ -455,7 +454,6 @@ VASTpreds<-function(streamvast,newdata,makeauc=T,nsims=100,seed=123456,bias.corr
   predsims<-tinyVAST::sample_variable(object = streamvast$vastmodel,newdata = newdata,
                                       n_samples = nsims,variable_name = "mu_g",seed=seed)
 
-  # Especially with the bias correct,sometimes there are a few divide by 0 errors
   good.col<-which(apply(predsims,MARGIN=2,FUN=function(x){return(all(is.na(x)==F))}))
   predsims<-predsims[,good.col]
 
@@ -924,12 +922,13 @@ plotPredictionMap<-function(streamvast,mapvar="pred_Density",facet=NA,FUN="mean"
 #'
 #' @param streamvast A streamvast object with fitted model and predictions
 #' @param span A smoothing parameter for the line
+#' @param alpha alpha parameter for dots; Useful when there's lots of data
 #'
 #' @return a plot mimicing the style of dHARMa, but accounts for dummy data
 #' @export
 #'
 #' @examples
-Dharmaplot<-function(streamvast,span=.1){
+Dharmaplot<-function(streamvast,span=.1,alpha=.25){
 
   scale.ranks<-rank(streamvast$dharmafit$fittedPredictedResponse)/
     length(streamvast$dharmafit$fittedPredictedResponse)
@@ -955,7 +954,7 @@ Dharmaplot<-function(streamvast,span=.1){
   line.dat3<-data.frame(x=1:100/100, y=stats::predict(stats::loess(y~x,data=data.frame(x=1:100/100,y=upper.vec),
                                                                    span = span),newdata = data.frame(x=1:100/100)))
 
-  outplot<-ggplot2::ggplot()+ggplot2::geom_point(data=pt.dat,ggplot2::aes(x=x,y=y),alpha=.25)+
+  outplot<-ggplot2::ggplot()+ggplot2::geom_point(data=pt.dat,ggplot2::aes(x=x,y=y),alpha=alpha)+
     ggplot2::geom_line(data=line.dat,ggplot2::aes(x=x,y=y),col=2,linewidth=1.5)+
     ggplot2::geom_line(data=line.dat2,ggplot2::aes(x=x,y=y),col=2,linewidth=1)+
     ggplot2::geom_line(data=line.dat3,ggplot2::aes(x=x,y=y),col=2,linewidth=1)+
@@ -963,6 +962,33 @@ Dharmaplot<-function(streamvast,span=.1){
     ggplot2::theme_bw()+ggplot2::xlab("Rank-transformed Predictions")+ggplot2::ylab("Scaled Residuals")
 
   return(outplot)
+}
+
+
+#' A QQplot in ggplot format for DHARMa residuals
+#'
+#' @param streamvast a streamvast object
+#'
+#' @returns
+#' @export
+#'
+#' @examples
+DharmaQQplot<-function(streamvast){
+
+  res<-streamvast$dharmafit$scaledResiduals
+
+  qqdata <- data.frame(theoretical = qunif(ppoints(length(res))),
+                       observed = sort(res))
+
+  # Create QQ plot
+  out.plot<-ggplot(qqdata, aes(x = theoretical, y = observed)) +
+    geom_point(alpha = 0.6) +
+    geom_abline(intercept = 0, slope = 1,linewidth=.8,
+                linetype = 2, colour = "red") +
+    xlab("Theoretical Uniform Quantiles")+ylab("Observed Scaled Residual Quantiles")+
+    theme_bw()
+
+  return(out.plot)
 }
 
 
@@ -1025,3 +1051,178 @@ MakePredictionData<-function(streamvast,timespan=15){
 
   return(newdata)
 }
+
+#' Standard spatial cross-validation for streamVAST models
+#'
+#' @param streamvast a fitted streamVAST model
+#' @param redd.data the redd data used to fit the survival model
+#' @param exclude.years a set of years to exclude, most often years with no data
+#'
+#' @returns
+#' @export
+#'
+#' @examples
+StreamVASTCV<-function(streamvast,redd.data,exclude.years=NA){
+
+  hab.reaches<-streamvast$reachdata$Reach[streamvast$reachdata$habitat]
+  adj.mat<-AdjacencyMatrix(streamvast$reachdata)
+
+  sample.drops<-sample(hab.reaches,size = length(hab.reaches),replace = F)
+
+  model.years<-streamvast$timetable$Runyear
+  if(inherits(exclude.years,"numeric")==F & is.na(exclude.years)==F){
+    stop("Excluded years should be in numeric format")
+  }
+  model.years<-model.years[model.years%in%exclude.years==F]
+
+
+  nyears<-length(model.years)
+  nreaches<-length(hab.reaches)
+
+  max.draws<-ceiling(nreaches/nyears)
+
+  year.draws<-data.frame(Year=streamvast$timetable$Runyear,
+                         Draws=rep(max.draws,length(streamvast$timetable$Runyear)))
+  year.draws$Draws[year.draws$Year%in%exclude.years]<-0
+
+  low.draws<-sample(year.draws$Year[year.draws$Draws>0],
+                    size = nyears-nreaches%%nyears,replace = F)
+
+  year.draws$Draws[year.draws$Year%in%low.draws]<-max.draws-1
+  year.draws<-cbind(year.draws,matrix(data=NA,nrow=nrow(year.draws),ncol=max.draws))
+  colnames(year.draws)[3:(2+max.draws)]<-paste0("Reach ",1:max.draws)
+
+  begin<-1
+  for(i in 1:nrow(year.draws)){
+    npicks<-year.draws$Draws[i]
+    if(npicks>0){
+      extra.nas<-rep(NA,times=max.draws-npicks)
+      index<-c(begin:(begin+npicks-1),extra.nas)
+
+      for(j in 3:ncol(year.draws)){
+        year.draws[i,j]<-ifelse(is.na(index[j-2]),NA,sample.drops[index[j-2]])
+      }
+      begin<-begin+npicks
+    }
+  }
+
+  year.draws<-subset(year.draws,Draws>0)
+  year.draws.list<-list()
+
+  for(i in 1:nrow(year.draws)){
+    row.match<-1:nrow(year.draws)+i-1
+    row.match[row.match>nrow(year.draws)]<-row.match[row.match>nrow(year.draws)]-nrow(year.draws)
+    new.year.draws<-year.draws
+    new.year.draws[,2:(2+max.draws)]<-year.draws[row.match,2:(2+max.draws)]
+    year.draws.list[[i]]<-new.year.draws
+  }
+
+  nrow(streamvast$eval)
+  eval.out<-streamvast$eval
+  eval.out$CV_count<-NA
+  eval.out$CV_density<-NA
+  auc.out<-streamvast$aucdata$aucdata
+  auc.out$CVauc<-NA
+  surv.out<-streamvast$survivaltable
+  surv.out$CVExpLife<-NA
+  escape.out<-streamvast$escapedata$escapedata
+  escape.out$CVescape<-NA
+  escape.sims.out<-streamvast$sims$escapesims
+  escape.sims.out[,3:ncol(escape.sims.out)]<-NA
+
+  for(i in 1:length(year.draws.list)){
+    print(paste0("Running CV iteration ",i," out of ",length(year.draws.list)))
+    year.draw.dat<-year.draws.list[[i]]
+
+    bad.rows<-vector()
+    bad.dat<-streamvast$vastdata[0,]
+    for(j in 1:nrow(year.draw.dat)){
+      bad.rows0<-which(streamvast$vastdata$Year==year.draw.dat$Year[j] &
+                         streamvast$vastdata$Reach%in%year.draw.dat[j,3:(2+max.draws)] &
+                         streamvast$vastdata$Original==T)
+      bad.rows<-c(bad.rows,bad.rows0)
+      bad.dat<-rbind(bad.dat,streamvast$vastdata[bad.rows0,])
+    }
+
+    time_term<-as.character(streamvast$vastmode$call["time_term"])
+    space_term<-as.character(streamvast$vastmode$call["space_term"])
+    spacetime_term<-as.character(streamvast$vastmode$call["spacetime_term"])
+
+    if(time_term=="NULL"){time_term<-NULL}
+    if(space_term=="NULL"){space_term<-NULL}
+    if(spacetime_term=="NULL"){spacetime_term<-NULL}
+
+    new.vast<-streamvast
+    new.vast$vastdata<-streamvast$vastdata[-bad.rows,]
+
+    new.vast$vastmodel<-tinyVAST( data = new.vast$vastdata,
+                                  formula = streamvast$vastmodel$formula,
+                                  spatial_domain = streamvast$vastnetwork,
+                                  space_columns = c("Lon","Lat"),
+                                  variable_column = "Species",
+                                  time_column = "Year",
+                                  distribution_column = "Dist",
+                                  time_term=time_term,
+                                  space_term =space_term,
+                                  spacetime_term = spacetime_term,
+                                  family=poisson(),
+                                  control = tinyVASTcontrol(getJointPrecision = TRUE))
+
+    eval.out$CV_count[bad.rows]<-predict(new.vast$vastmodel,bad.dat,what = "mu_g")
+    eval.out$CV_density<-eval.out$CV_count/eval.out$Effort
+
+    new.vast<-VASTpreds(streamvast = new.vast,newdata = new.vast$preds,makeauc = T,
+                        nsims = 500)
+
+    # now the survival part
+    bad.surv.rows<-vector()
+    bad.surv.dat<-redd.data[0,]
+    for(j in 1:nrow(year.draw.dat)){
+      bad.surv.rows0<-which(redd.data$Year==year.draw.dat$Year[j] &
+                              redd.data$Reach%in%year.draw.dat[j,3:(2+max.draws)])
+      bad.surv.rows<-c(bad.surv.rows,bad.surv.rows0)
+      bad.surv.dat<-rbind(bad.surv.dat,redd.data[bad.surv.rows0,])
+    }
+
+    new.redd.data<-redd.data[-bad.surv.rows,]
+    #Make sure any extra years are added in
+    missing.years<-streamvast$timetable$Year[streamvast$timetable$Year%in%new.redd.data$Year==F]
+    if(length(missing.years)>0){
+      missing.dat<-new.redd.data[1:length(missing.years),]
+      missing.dat[,]<-NA
+      missing.dat$Year<-missing.years
+      new.redd.data<-rbind(missing.dat,new.redd.data)
+    }
+
+    new.inla.surv<-inla.surv(time=new.redd.data$min.duration/30,
+                             event=rep(3,nrow(new.redd.data)),
+                             time2 = new.redd.data$max.duration/30)
+
+    new.inla<-inla(new.inla.surv~f(Year,model="rw1")+f(Reach,model="besag",graph = adj.mat),
+                   data=new.redd.data,family="gamma.surv",control.compute = list(waic=T,config=T))
+
+    new.vast<-SurvivalTable(model = new.inla,nsims=500,extrayears = new.vast$timetable$Runyear,
+                            streamvast = new.vast,mult=30)
+    new.vast<-MakeEscapement(streamvast = new.vast,mult=1.62)
+
+
+    # now pull out the rows that you need
+    for(y in 1:nrow(year.draw.dat)){
+      year.pick<-year.draw.dat$Year[y]
+      reach.picks<-na.omit(unlist(year.draw.dat[y,3:ncol(year.draw.dat)]))
+      row.picks<-which(surv.out$Year==year.pick & surv.out$Reach%in%reach.picks)
+      surv.out$CVExpLife[row.picks]<-new.vast$survivaltable$ExpLife[row.picks]
+      auc.out$CVauc[row.picks]<-new.vast$aucdata$aucdata$pred_AUC[row.picks]
+      escape.out$CVescape[row.picks]<-new.vast$escapedata$escapedata$Escape[row.picks]
+      escape.sims.out[row.picks,3:ncol(escape.sims.out)]<-
+        new.vast$sims$escapesims[row.picks,3:ncol(new.vast$sims$escapesims)]
+    }
+  }
+  cv.output<-list(year.draws.list,eval.out,auc.out,surv.out,escape.out,escape.sims.out)
+  names(cv.output)<-c("DrawTable","EvalCV","AUCCV","SurvivalCV","EscapeCV","EscapeSimCV")
+
+  return(cv.output)
+}
+
+
+
