@@ -1,1 +1,0 @@
-This is a readme file that describes how to reproduce the results from the paper "Spatio-temporal models improve redd based abundance estimates: An example using steelhead in the Lower Columbia River".
